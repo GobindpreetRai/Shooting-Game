@@ -1,0 +1,422 @@
+// ...existing code...
+<!DOCTYPE html>
+<!--
+CSC317 - Assignment 3: Create a Simple Game Component
+Creator: Gobindpreet Singh Rai
+Student ID: 922057341
+Github: https://github.com/GobindpreetRai
+-->
+<html lang="en">
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<style>
+body {
+   margin: 0;
+   text-align: center;
+   font-family: monospace;
+}
+h2 {
+   margin-top: 10px;
+}
+canvas {
+    border: 2px solid #444;
+    display: block;
+    margin: 20px auto;
+}
+</style>
+</head>
+<body>
+    <h2>2D Shooter Game</h2>
+    <canvas id="gameCanvas" width="800" height="500"></canvas>
+
+<script>
+
+// Game Variables
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+
+let keys = {};
+let bullets = [];
+let enemies = [];
+let drops = [];
+let explosions = [];
+let particles = [];
+
+let gameRunning = false;
+let gameOver = false;
+let score = 0;
+let level = 1;
+
+// Player Setup
+const player = {
+    x: canvas.width / 2,
+    y: canvas.height - 60,
+    width: 40,
+    height: 40,
+    color: "cyan",
+    speed: 5,
+    health: 5,
+    powerBoost: false,
+    powerTimer: 0,
+    lastShot: 0
+};
+
+// Enemy definitions
+const enemyTypes = [
+  { width: 20, height: 20, speed: 2, points: 5, color: "#ff5050", pattern: "straight" },
+  { width: 30, height: 30, speed: 1.5, points: 10, color: "#ff7043", pattern: "zigzag" },
+  { width: 50, height: 50, speed: 1, points: 20, color: "#f44336", pattern: "drift" }
+];
+
+// Background Visuals: Clouds and Trees
+let clouds = [
+    {x: 50, y: 50, size: 60, speed: 0.3 },
+    {x: 300, y: 80, size: 50, speed: 0.2 },
+    {x: 600, y: 40, size: 70, speed: 0.25 }
+];
+
+let trees = [
+  { x: 100, width: 20, height: 50 },
+  { x: 250, width: 20, height: 60 },
+  { x: 500, width: 25, height: 55 },
+  { x: 700, width: 20, height: 50 }
+];
+
+// Input
+document.addEventListener("keydown", e => {
+    keys[e.key] = true;
+    if (!gameRunning && e.key === "Enter") {
+        if (gameOver) restartGame();
+        else startGame();
+    }
+});
+document.addEventListener("keyup", e => {
+    keys[e.key] = false;
+});
+
+// Start and Restart
+function startGame() {
+    bullets = [];
+    enemies = [];
+    drops = [];
+    explosions = [];
+    particles = [];
+    score = 0;
+    level = 1;
+    player.health = 5;
+    player.powerBoost = false;
+    player.lastShot = 0;
+    gameRunning = true;
+    gameOver = false;
+    enemyTimer = 0;
+    gameLoop();
+}
+
+function restartGame() {
+    startGame();
+}
+
+// Enemy Creation
+function createEnemy() {
+    const type = enemyTypes[Math.floor(Math.random() * enemyTypes.length)];
+    const x = Math.random() * (canvas.width - type.width);
+    const y = -type.height;
+    const direction = Math.random() < 0.5 ? 1 : -1;
+    enemies.push({
+        x,
+        y,
+        width: type.width,
+        height: type.height,
+        color: type.color,
+        speed: type.speed + level * 0.1,
+        pattern: type.pattern,
+        points: type.points,
+        dx: direction
+    });
+}
+
+// Power Drops
+function createDrop(x, y) {
+    const type = Math.random() < 0.5 ? "health" : "power";
+    let color = type === "health" ? "green" : "yellow";
+    drops.push({
+        x,
+        y,
+        width: 15,
+        height: 15,
+        type,
+        color,
+        speed: 2
+    });
+}
+
+// Movement and Shooting
+function movePlayer() {
+    if (keys["ArrowLeft"] && player.x > 0) player.x -= player.speed;
+    if (keys["ArrowRight"] && player.x + player.width < canvas.width) player.x += player.speed;
+}
+
+function shoot() {
+    // Accept Space values across browsers
+    if ((keys[" "] || keys["Space"] || keys["Spacebar"]) && gameRunning) {
+        if (!player.lastShot || Date.now() - player.lastShot > 250) {
+            const power = player.powerBoost ? 2 : 1;
+            for (let i = 0; i < power; i++) {
+                bullets.push({
+                    x: player.x + player.width / 2 - 2 + (i - (power - 1) / 2) * 10,
+                    y: player.y,
+                    width: 5,
+                    height: 10,
+                    color: "white",
+                    speed: 7
+                });
+            }
+            player.lastShot = Date.now();
+        }
+    }
+}
+
+// Updating Entities (use reverse loops when removing)
+function updateBullets() {
+    for (let i = bullets.length - 1; i >= 0; i--) {
+        const b = bullets[i];
+        b.y -= b.speed;
+        if (b.y + b.height < 0) bullets.splice(i, 1);
+        else createBulletTrail(b.x + b.width / 2, b.y);
+    }
+}
+
+function updateEnemies() {
+  for (let i = enemies.length - 1; i >= 0; i--) {
+    const e = enemies[i];
+    e.y += e.speed;
+    if (e.pattern === "zigzag") { e.x += e.dx * 2; if (e.x <= 0 || e.x + e.width >= canvas.width) e.dx *= -1; }
+    if (e.pattern === "drift") { e.x += e.dx * 0.5; if (e.x <= 0 || e.x + e.width >= canvas.width) e.dx *= -1; }
+    if (e.y > canvas.height) enemies.splice(i, 1);
+  }
+}
+
+function updateDrops() {
+    for (let i = drops.length - 1; i >= 0; i--) {
+        const d = drops[i];
+        d.y += d.speed;
+        if (d.y > canvas.height) drops.splice(i, 1);
+    }
+}
+
+// Collision Detection
+function checkCollisions() {
+  // bullets vs enemies
+  for (let bi = bullets.length - 1; bi >= 0; bi--) {
+    const b = bullets[bi];
+    for (let ei = enemies.length - 1; ei >= 0; ei--) {
+      const e = enemies[ei];
+      if (b.x < e.x + e.width && b.x + b.width > e.x && b.y < e.y + e.height && b.y + b.height > e.y) {
+        createExplosion(e.x + e.width / 2, e.y + e.height / 2, e.color);
+        score += e.points;
+        enemies.splice(ei, 1);
+        bullets.splice(bi, 1);
+        if (Math.random() < 0.3) createDrop(e.x, e.y);
+        if (score > 0 && score % 100 === 0) level++;
+        break;
+      }
+    }
+  }
+
+  // enemies vs player
+  for (let i = enemies.length - 1; i >= 0; i--) {
+    const e = enemies[i];
+    if (player.x < e.x + e.width && player.x + player.width > e.x && player.y < e.y + e.height && player.y + player.height > e.y) {
+      enemies.splice(i, 1);
+      player.health--;
+      createExplosion(player.x + player.width / 2, player.y + player.height / 2, "cyan");
+      if (player.health <= 0) { gameRunning = false; gameOver = true; }
+    }
+  }
+
+  // drops vs player
+  for (let i = drops.length - 1; i >= 0; i--) {
+    const d = drops[i];
+    if (player.x < d.x + d.width && player.x + player.width > d.x && player.y < d.y + d.height && player.y + player.height > d.y) {
+      if (d.type === "health" && player.health < 5) player.health++;
+      if (d.type === "power") { player.powerBoost = true; player.powerTimer = Date.now(); }
+      drops.splice(i, 1);
+    }
+  }
+}
+
+// Particles and Explosions
+function createExplosion(x, y, color) {
+  for (let i = 0; i < 15; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = Math.random() * 2;
+    explosions.push({ x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, life: 30, color });
+  }
+}
+function updateExplosions() {
+  for (let i = explosions.length - 1; i >= 0; i--) {
+    const p = explosions[i];
+    p.x += p.vx;
+    p.y += p.vy;
+    p.life--;
+    if (p.life <= 0) explosions.splice(i, 1);
+  }
+}
+function createBulletTrail(x, y) { particles.push({ x, y, radius: 2, life: 15, color: "rgba(255,255,255,0.6)" }); }
+function updateParticles() {
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.life--;
+    p.radius *= 0.9;
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+}
+
+// Drawing Functions
+function drawBackground() {
+    // Sky Gradient
+    const sky = ctx.createLinearGradient(0, 0, 0, canvas.height);
+    sky.addColorStop(0, "#87CEEB");
+    sky.addColorStop(1, "#87CEEB");
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Sun
+    ctx.fillStyle = "yellow";
+    ctx.beginPath();
+    ctx.arc(700, 80, 50, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Clouds
+    ctx.fillStyle = "white";
+    clouds.forEach(c => {
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, c.size * 0.4, 0, Math.PI * 2);
+        ctx.arc(c.x + c.size * 0.3, c.y + 5, c.size * 0.35, 0, Math.PI * 2);
+        ctx.arc(c.x - c.size * 0.3, c.y + 5, c.size * 0.35, 0, Math.PI * 2);
+        ctx.fill();
+        c.x += c.speed;
+        if (c.x - c.size > canvas.width) c.x = -c.size;
+    });
+
+    // Grassy Hill
+    ctx.fillStyle = "#32CD32";
+    ctx.beginPath();
+    ctx.moveTo(0, canvas.height);
+    ctx.quadraticCurveTo(canvas.width / 2, canvas.height - 100, canvas.width, canvas.height);
+    ctx.lineTo(canvas.width, canvas.height);
+    ctx.lineTo(0, canvas.height);
+    ctx.fill();
+
+    // Trees
+    trees.forEach(t => {
+      ctx.fillStyle = "#8B4513";
+      ctx.fillRect(t.x, canvas.height - t.height - 10, t.width, t.height);
+      ctx.fillStyle = "#228B22";
+      ctx.beginPath();
+      ctx.arc(t.x + t.width / 2, canvas.height - t.height - 10, t.width, 0, Math.PI * 2);
+      ctx.fill();
+    });
+}
+
+function drawRoundedRect(x, y, w, h, r, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.fill();
+}
+function drawPlayer() { drawRoundedRect(player.x, player.y, player.width, player.height, 8, player.color); }
+function drawEnemies() { enemies.forEach(e => drawRoundedRect(e.x, e.y, e.width, e.height, 6, e.color)); }
+function drawBullets() { bullets.forEach(b => drawRoundedRect(b.x, b.y, b.width, b.height, 2, b.color)); }
+
+// Draw Drops & Effects
+function drawDrops() {
+  drops.forEach(d => {
+    if (d.type === "health") {
+      // heart shape
+      ctx.fillStyle = d.color;
+      ctx.beginPath();
+      const topCurveHeight = d.height * 0.3;
+      ctx.moveTo(d.x + d.width / 2, d.y + d.height);
+      ctx.bezierCurveTo(d.x + d.width / 2 + d.width / 2, d.y + d.height - topCurveHeight, d.x + d.width, d.y + topCurveHeight, d.x + d.width / 2, d.y);
+      ctx.bezierCurveTo(d.x, d.y + topCurveHeight, d.x + d.width / 2 - d.width / 2, d.y + d.height - topCurveHeight, d.x + d.width / 2, d.y + d.height);
+      ctx.fill();
+    } else if (d.type === "power") {
+      // lightning bolt
+      ctx.fillStyle = d.color;
+      ctx.beginPath();
+      ctx.moveTo(d.x + d.width / 2, d.y);
+      ctx.lineTo(d.x + d.width * 0.65, d.y + d.height * 0.5);
+      ctx.lineTo(d.x + d.width * 0.4, d.y + d.height * 0.5);
+      ctx.lineTo(d.x + d.width * 0.6, d.y + d.height);
+      ctx.lineTo(d.x + d.width / 2, d.y + d.height * 0.55);
+      ctx.lineTo(d.x + d.width * 0.7, d.y + d.height * 0.55);
+      ctx.closePath();
+      ctx.fill();
+    }
+  });
+}
+
+function drawExplosions() { explosions.forEach(p => { ctx.fillStyle = p.color; ctx.globalAlpha = Math.max(p.life / 30, 0); ctx.beginPath(); ctx.arc(p.x, p.y, 3, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1; }); }
+function drawParticles() { particles.forEach(p => { ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2); ctx.fill(); }); }
+function drawHUD() { ctx.fillStyle = "white"; ctx.font = "16px monospace"; ctx.fillText("Score: " + score, 10, 20); ctx.fillText("Health: " + player.health, 10, 40); ctx.fillText("Level: " + level, 10, 60); if (player.powerBoost) ctx.fillText("Power Boost!", canvas.width - 150, 20); }
+
+// Game Looping
+let enemyTimer = 0;
+function gameLoop() {
+    drawBackground();
+
+    if (!gameRunning) {
+        if (!gameOver) {
+            ctx.fillStyle = "white"; ctx.font = "28px monospace";
+            ctx.fillText("2D Shooter", canvas.width / 2 - 80, canvas.height / 2 - 40);
+            ctx.font = "18px monospace";
+            ctx.fillText("Press Enter to Start", canvas.width / 2 - 90, canvas.height / 2);
+        } else {
+            ctx.fillStyle = "white"; ctx.font = "30px monospace";
+            ctx.fillText("GAME OVER", canvas.width / 2 - 100, canvas.height / 2 - 20);
+            ctx.font = "18px monospace";
+            ctx.fillText("Final Score: " + score, canvas.width / 2 - 60, canvas.height / 2 + 20);
+            ctx.fillText("Press Enter to Restart", canvas.width / 2 - 110, canvas.height / 2 + 60);
+        }
+        requestAnimationFrame(gameLoop);
+        return;
+    }
+
+    movePlayer();
+    shoot();
+    updateBullets();
+    updateEnemies();
+    updateDrops();
+    updateExplosions();
+    updateParticles();
+    checkCollisions();
+
+    drawPlayer();
+    drawEnemies();
+    drawBullets();
+    drawDrops();
+    drawParticles();
+    drawExplosions();
+    drawHUD();
+
+    enemyTimer++;
+    if (enemyTimer > Math.max(10, 60 - level * 3)) { createEnemy(); enemyTimer = 0; }
+
+    if (player.powerBoost && Date.now() - player.powerTimer > 5000) player.powerBoost = false;
+
+    requestAnimationFrame(gameLoop);
+}
+
+gameLoop();
+</script>
+</body>
+</html>
